@@ -1,0 +1,1198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>LeafBot 3D — Real-Life Dual-Output Simulation</title>
+  <style>
+    :root {
+      --bg: #0c100e; --card: #151b18; --ink: #e8f1eb; --mut: #8fa195;
+      --g: #2ea464; --r: #e04f4f; --b: #1e88e5; --line: #27322c;
+      box-sizing: border-box;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); overflow: hidden; }
+    .app { display: grid; grid-template-columns: 1fr 405px; height: 100%; }
+    #stage { position: relative; overflow: hidden; min-height: 0; background: #000000; }
+    #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+    #stage canvas:active { cursor: grabbing; }
+    .lbl {
+      position: absolute; transform: translate(-50%, -100%); font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 99px; background: rgba(12,16,14,0.82); color: #f3f7f4;
+      border: 1px solid rgba(255,255,255,0.2); backdrop-filter: blur(6px);
+      white-space: nowrap; pointer-events: none; box-shadow: 0 3px 10px rgba(0,0,0,0.6);
+    }
+    .cam-bar { position: absolute; top: 12px; left: 12px; display: flex; gap: 6px; z-index: 5; flex-wrap: wrap; }
+    .cam-bar button {
+      font-size: 11px; padding: 5px 11px; border-radius: 99px; background: rgba(18,22,20,0.78);
+      color: #e8efe9; border: 1px solid rgba(255,255,255,0.22); backdrop-filter: blur(6px); cursor: pointer;
+    }
+    .cam-bar button.active { background: var(--g); border-color: var(--g); color: #fff; }
+    .start-pill {
+      position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%); z-index: 6;
+      font-size: 14px; font-weight: 700; padding: 11px 24px; border-radius: 99px;
+      background: linear-gradient(135deg, #2ea464, #1e824c); color: #fff;
+      border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 6px 24px rgba(46,164,100,0.45);
+      cursor: pointer; transition: transform .15s, opacity .2s;
+    }
+    .start-pill:hover { transform: translateX(-50%) scale(1.04); }
+    .start-pill.hidden { opacity: 0; pointer-events: none; }
+    .hint { position: absolute; left: 12px; bottom: 10px; font-size: 11px; color: rgba(220,230,224,0.65); pointer-events: none; }
+    aside { overflow: auto; padding: 12px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px; min-height: 0; }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: 46% 1fr; }
+      aside { border-left: 0; border-top: 1px solid var(--line); }
+    }
+    h1 { font-size: 16px; margin: 0; }
+    h2 { font-size: 12px; margin: 0 0 6px; color: var(--mut); font-weight: 600; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    button, select { font: inherit; font-size: 12.5px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+    button.p { background: var(--g); color: #fff; border-color: var(--g); font-weight: 700; }
+    button.stop { background: #9b2c2c; color: #fff; border-color: #b83232; }
+    button.refill { background: var(--b); color: #fff; border-color: var(--b); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    label { font-size: 12px; display: flex; gap: 5px; align-items: center; cursor: pointer; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+    .sn { font-size: 11px; color: var(--mut); }
+    .st { font-weight: 700; font-size: 15px; margin: 2px 0 4px; }
+    .sd { font-size: 13px; line-height: 1.45; }
+    .sc { font: 11px ui-monospace, Menlo, monospace; color: var(--mut); margin-top: 6px; word-break: break-word; }
+    .bar { height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 6px; }
+    .bar i { display: block; height: 100%; background: var(--g); width: 0; transition: width 0.3s; }
+    .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .tile { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: #111613; }
+    .tile span { display: block; font-size: 10px; color: var(--mut); }
+    .tile b { font-size: 13px; }
+    .tile b.warn { color: #ff6b6b; }
+    ul { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+    li { padding: 1px 0; color: var(--mut); }
+    li.ok { color: var(--g); }
+    li.no { color: #ff6b6b; font-weight: 700; }
+    #res { font-size: 12px; font-weight: 700; margin-top: 4px; }
+    pre { margin: 0; font-size: 11px; white-space: pre-wrap; color: var(--mut); line-height: 1.4; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+<div class="app">
+  <div id="stage">
+    <div class="cam-bar">
+      <button data-cam="overview" class="active">Overview</button>
+      <button data-cam="follow">Follow Robot</button>
+      <button data-cam="base">Base & Tank</button>
+      <button data-cam="phone">Phone Alert</button>
+      <button data-cam="plants">2 Columns</button>
+    </div>
+    <button id="stageStart" class="start-pill">▶ START WORK (Command Robot)</button>
+    <div class="hint">Drag to orbit · Right-drag to pan · Scroll to zoom · Click anywhere for sound</div>
+  </div>
+  <aside>
+    <h1>LeafBot: Real-Life Study Simulation</h1>
+    <div class="row">
+      <button class="p" id="bStart">▶ START WORK</button>
+      <button class="stop" id="bStop" disabled>■ STOP</button>
+      <button id="bPlay">Pause</button>
+      <button id="bNext">Next</button>
+      <button id="bRestart">Reset</button>
+      <button class="refill" id="bRefill">Refill tank</button>
+      <select id="spd" aria-label="Speed">
+        <option value="0.5">0.5x</option>
+        <option value="1" selected>1x</option>
+        <option value="2">2x</option>
+        <option value="3">3x</option>
+      </select>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="obs" /> Obstacle on line</label>
+      <label><input type="checkbox" id="low" /> Start low tank (150 ml)</label>
+      <label><input type="checkbox" id="snd" checked /> Sound</label>
+    </div>
+    <div class="card">
+      <div class="bar"><i id="prog"></i></div>
+      <div class="sn" id="sn"></div>
+      <div class="st" id="st"></div>
+      <div class="sd" id="sd"></div>
+      <div class="sc" id="sc"></div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><span>Phone & refill alert</span><b id="r_phone">-</b></div>
+      <div class="tile"><span>Robot state</span><b id="r_state">-</b></div>
+      <div class="tile"><span>Station / dual outputs</span><b id="r_plant">-</b></div>
+      <div class="tile"><span>Battery (2S LiPo)</span><b id="r_batt">-</b></div>
+      <div class="tile"><span>Ultrasonic (HC-SR04)</span><b id="r_dist">-</b></div>
+      <div class="tile"><span>12V Pump & valves</span><b id="r_pump">-</b></div>
+      <div class="tile"><span>Tank (HX711 scale)</span><b id="r_tank">-</b></div>
+      <div class="tile"><span>Water used today</span><b id="r_daily">-</b></div>
+    </div>
+    <div class="card">
+      <h2>Base station safety check: tryPump()</h2>
+      <ul id="chk"></ul>
+      <div id="res"></div>
+    </div>
+    <div class="card">
+      <h2>Hardware & Wi-Fi telemetry log</h2>
+      <pre id="log"></pre>
+    </div>
+  </aside>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const $ = (id) => document.getElementById(id);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+function mkCanvas(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  return [c, c.getContext('2d')];
+}
+
+function createBenchTexture() {
+  const [c, ctx] = mkCanvas(512, 512);
+  ctx.fillStyle = '#15181b'; ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 512; i += 32) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(8, 5); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSoilTextures() {
+  const [c, ctx] = mkCanvas(512, 512), [bc, bctx] = mkCanvas(512, 512);
+  ctx.fillStyle = '#5a412b'; ctx.fillRect(0, 0, 512, 512);
+  bctx.fillStyle = '#777777'; bctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 3600; i++) {
+    const x = Math.random() * 512, y = Math.random() * 512, r = 1 + Math.random() * 4, t = Math.random();
+    ctx.fillStyle = t < 0.12 ? '#c2b4a0' : t < 0.55 ? '#412c1b' : '#705236';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    const g = Math.floor(80 + Math.random() * 175);
+    bctx.fillStyle = `rgb(${g},${g},${g})`; bctx.beginPath(); bctx.arc(x, y, r, 0, Math.PI * 2); bctx.fill();
+  }
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  return { map, bump: new THREE.CanvasTexture(bc) };
+}
+
+function createClayTexture() {
+  const [c, ctx] = mkCanvas(512, 512);
+  ctx.fillStyle = '#c86d42'; ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 2800; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(90,35,15,0.08)' : 'rgba(245,190,155,0.08)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2 + Math.random() * 3, 2);
+  }
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
+function createCardboardTexture() {
+  const [c, ctx] = mkCanvas(512, 512);
+  ctx.fillStyle = '#b98b56'; ctx.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < 512; y += 4) { ctx.fillStyle = y % 8 === 0 ? 'rgba(70,45,20,0.06)' : 'rgba(255,235,205,0.04)'; ctx.fillRect(0, y, 512, 2); }
+  ctx.fillStyle = 'rgba(218,195,145,0.58)'; ctx.fillRect(216, 0, 80, 512);
+  ctx.fillStyle = '#f4f2ec'; ctx.fillRect(60, 140, 140, 110);
+  ctx.fillStyle = '#222'; ctx.font = 'bold 14px sans-serif'; ctx.fillText('PARCEL', 72, 166);
+  for (let x = 74; x < 186; x += 5) ctx.fillRect(x, 185, Math.random() > 0.4 ? 3 : 1, 44);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
+function createTankScaleTexture() {
+  const [c, ctx] = mkCanvas(512, 512);
+  ctx.clearRect(0, 0, 512, 512);
+  ctx.font = 'bold 21px monospace';
+  [200, 400, 600, 800, 1000].forEach((ml) => {
+    const y = 512 - (ml / 1000) * 470 - 20;
+    ctx.lineWidth = ml === 200 ? 6 : 3;
+    ctx.strokeStyle = ml === 200 ? '#ff4a4a' : 'rgba(255,255,255,0.8)';
+    ctx.fillStyle = ml === 200 ? '#ff6b6b' : 'rgba(255,255,255,0.95)';
+    ctx.beginPath(); ctx.moveTo(215, y); ctx.lineTo(290, y); ctx.stroke();
+    ctx.fillText(ml === 200 ? '200 MIN' : `${ml}ml`, 298, y + 7);
+  });
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createPhoneScreen() {
+  const [c, ctx] = mkCanvas(256, 448);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  function update(charging, lastMsg = 'Standby', tankMl = 420, refillAlert = false) {
+    ctx.fillStyle = refillAlert ? '#2b0d0e' : charging ? '#0d261a' : '#14171a';
+    ctx.fillRect(0, 0, 256, 448);
+    ctx.fillStyle = '#c5d1ca'; ctx.font = 'bold 16px system-ui';
+    ctx.fillText('14:48', 18, 28); ctx.fillText(charging ? '⚡ 89%' : '88%', 178, 28);
+
+    ctx.fillStyle = charging ? '#1e8e54' : '#30363d';
+    ctx.beginPath(); ctx.roundRect(18, 52, 220, 96, 14); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 18px system-ui'; ctx.fillText('MacroDroid', 34, 82);
+    ctx.font = '14px system-ui'; ctx.fillStyle = '#d7f3e3';
+    ctx.fillText(charging ? 'START MODE -> /start' : 'Standby / Ready', 34, 108);
+    ctx.fillText(`Tank Scale: ${Math.round(tankMl)} ml`, 34, 132);
+
+    if (refillAlert) {
+      ctx.fillStyle = '#d63031'; ctx.beginPath(); ctx.roundRect(18, 162, 220, 122, 14); ctx.fill();
+      ctx.strokeStyle = '#ff9f43'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui'; ctx.fillText('⚠ REFILL WATER TANK', 30, 194);
+      ctx.font = '14px system-ui';
+      ctx.fillText(`Water low: ${Math.round(tankMl)} ml`, 30, 222);
+      ctx.fillText('Below 200 ml minimum!', 30, 244);
+      ctx.fillStyle = '#ffeaa7'; ctx.font = 'bold 13px system-ui'; ctx.fillText('Base HX711 Refill Alert', 30, 268);
+    } else {
+      ctx.fillStyle = '#18241e'; ctx.beginPath(); ctx.roundRect(18, 162, 220, 122, 14); ctx.fill();
+      ctx.fillStyle = '#7ae582'; ctx.font = 'bold 15px system-ui'; ctx.fillText('✓ Water Level Healthy', 32, 196);
+      ctx.fillStyle = '#b4c2ba'; ctx.font = '14px system-ui';
+      ctx.fillText(`Remaining: ${Math.round(tankMl)} / 1000 ml`, 32, 226);
+      ctx.fillText('Pump Lock: Disarmed', 32, 252);
+    }
+
+    ctx.fillStyle = '#090c0e'; ctx.beginPath(); ctx.roundRect(18, 300, 220, 126, 12); ctx.fill();
+    ctx.fillStyle = '#5ee89b'; ctx.font = '13px monospace'; ctx.fillText('Wi-Fi Telemetry:', 30, 326);
+    ctx.fillStyle = '#d1dcd6'; ctx.fillText(lastMsg.slice(0, 24), 30, 356);
+    ctx.fillStyle = refillAlert ? '#ff7675' : '#81ecec';
+    ctx.fillText(refillAlert ? 'ACTION: REFILL NOW' : 'Status: 200 OK', 30, 388);
+    tex.needsUpdate = true;
+  }
+  update(false, 'Standby', 420, false);
+  return { tex, update };
+}
+
+function createBaseOled() {
+  const [c, ctx] = mkCanvas(256, 128);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  function update(tankMl, pumpOn, dailyMl) {
+    const low = tankMl < 200;
+    ctx.fillStyle = low ? '#1f0708' : '#061016'; ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = low ? '#ff4d4d' : '#1b5f7a'; ctx.lineWidth = 4; ctx.strokeRect(4, 4, 248, 120);
+    ctx.fillStyle = low ? '#ff6b6b' : '#5cd6ff'; ctx.font = 'bold 20px monospace';
+    ctx.fillText(`TANK: ${Math.round(tankMl)} ml${low ? ' !' : ''}`, 14, 38);
+    ctx.fillStyle = pumpOn ? '#ffd166' : low ? '#ff4d4d' : '#7ae582';
+    ctx.fillText(pumpOn ? 'PUMP: ACTIVE' : low ? 'ALERT: REFILL!' : 'PUMP: READY', 14, 72);
+    ctx.fillStyle = '#cbe7f0'; ctx.font = '16px monospace';
+    ctx.fillText(`USED: ${Math.round(dailyMl)}/500 ml`, 14, 106);
+    tex.needsUpdate = true;
+  }
+  update(420, false, 0);
+  return { tex, update };
+}
+
+// ---------- Web Audio Engine ----------
+let AC = null, sndOn = true, motorOsc, motorGain, pumpOsc, pumpGain, waterGain;
+function initAudio() {
+  if (AC) return;
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  motorOsc = AC.createOscillator(); motorOsc.type = 'sawtooth';
+  const mf = AC.createBiquadFilter(); mf.type = 'lowpass'; mf.frequency.value = 340;
+  motorGain = AC.createGain(); motorGain.gain.value = 0;
+  motorOsc.connect(mf).connect(motorGain).connect(AC.destination); motorOsc.start();
+
+  pumpOsc = AC.createOscillator(); pumpOsc.type = 'triangle'; pumpOsc.frequency.value = 115;
+  pumpGain = AC.createGain(); pumpGain.gain.value = 0;
+  pumpOsc.connect(pumpGain).connect(AC.destination); pumpOsc.start();
+
+  const buf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const ns = AC.createBufferSource(); ns.buffer = buf; ns.loop = true;
+  const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 1.4;
+  waterGain = AC.createGain(); waterGain.gain.value = 0;
+  ns.connect(bp).connect(waterGain).connect(AC.destination); ns.start();
+}
+function unlockAudio() {
+  if (!sndOn) return;
+  if (!AC) initAudio();
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+window.addEventListener('pointerdown', unlockAudio, { passive: true });
+window.addEventListener('keydown', unlockAudio, { passive: true });
+
+function blip(freq, dur = 0.16) {
+  if (!AC || !sndOn || AC.state !== 'running') return;
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(freq, AC.currentTime);
+  g.gain.setValueAtTime(0.045, AC.currentTime); g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+  o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + dur + 0.01);
+}
+function alertChime() {
+  if (!AC || !sndOn || AC.state !== 'running') return;
+  blip(880, 0.14); setTimeout(() => blip(660, 0.18), 160); setTimeout(() => blip(880, 0.25), 340);
+}
+function updateAudio(moving, speed, pumping) {
+  if (!AC) return;
+  if (!sndOn || AC.state !== 'running') { motorGain.gain.value = pumpGain.gain.value = waterGain.gain.value = 0; return; }
+  motorGain.gain.value = moving ? 0.018 : 0;
+  motorOsc.frequency.value = 65 + speed * 42;
+  pumpGain.gain.value = pumping ? 0.028 : 0;
+  waterGain.gain.value = pumping ? 0.05 : 0;
+}
+
+// ---------- Renderer (Pure Black Background for Crystal-Clear Water Flow) ----------
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
+stage.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+scene.fog = new THREE.FogExp2(0x000000, 0.014);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.78;
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 120);
+camera.position.set(4.5, 10.2, 15.6);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI / 2 - 0.05; controls.minDistance = 3.2; controls.maxDistance = 36;
+controls.target.set(-0.5, 0.4, 0.2);
+
+const keyLight = new THREE.DirectionalLight(0xfff5e4, 2.2);
+keyLight.position.set(8, 15, 9); keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048); keyLight.shadow.bias = -0.0003;
+Object.assign(keyLight.shadow.camera, { left: -14, right: 14, top: 11, bottom: -11, near: 1, far: 45 });
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x74b9ff, 0.9);
+rimLight.position.set(-10, 7, -8); scene.add(rimLight);
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+// ---------- Two-Column Plant Layout & Dark Lab Bench ----------
+const PX = [-2, 1.5, 5], HOME = -6, OBX = 1, CAP = 1000, LOW_ML = 200;
+const STATIONS = [
+  { x: -2.0, leftIdx: 0, rightIdx: 1, label: 'Station 1 (P1 & P2)' },
+  { x:  1.5, leftIdx: 2, rightIdx: 3, label: 'Station 2 (P3 & P4)' },
+  { x:  5.0, leftIdx: 4, rightIdx: 5, label: 'Station 3 (P5 & P6)' }
+];
+const PLANT_SPECS = [
+  { x: -2.0, z: -1.35, name: 'Col 1 · P1' }, { x: -2.0, z: 1.35, name: 'Col 2 · P2' },
+  { x:  1.5, z: -1.35, name: 'Col 1 · P3' }, { x:  1.5, z: 1.35, name: 'Col 2 · P4' },
+  { x:  5.0, z: -1.35, name: 'Col 1 · P5' }, { x:  5.0, z: 1.35, name: 'Col 2 · P6' }
+];
+
+const bench = new THREE.Mesh(
+  new THREE.BoxGeometry(23.5, 0.28, 13.4),
+  new THREE.MeshStandardMaterial({ map: createBenchTexture(), roughness: 0.72, metalness: 0.12 })
+);
+bench.position.set(-0.6, -0.14, 0.5); bench.receiveShadow = true; bench.castShadow = true; scene.add(bench);
+
+const trim = new THREE.Mesh(new THREE.BoxGeometry(23.62, 0.1, 13.52), new THREE.MeshStandardMaterial({ color: 0x2c3238, roughness: 0.35, metalness: 0.78 }));
+trim.position.set(-0.6, -0.22, 0.5); scene.add(trim);
+
+const trayMat = new THREE.MeshStandardMaterial({ color: 0x1e2421, roughness: 0.55, metalness: 0.18 });
+[-1.35, 1.35].forEach((z) => {
+  const tray = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.02, 1.2), trayMat);
+  tray.position.set(1.5, 0.01, z); tray.receiveShadow = true; scene.add(tray);
+});
+
+// High-contrast white border strip under black track tape so sensors & path stand out clearly on dark bench
+const borderMat = new THREE.MeshStandardMaterial({ color: 0xd9e0e5, roughness: 0.6 });
+const mainBorder = new THREE.Mesh(new THREE.BoxGeometry(13.9, 0.006, 0.34), borderMat);
+mainBorder.position.set(0.6, 0.003, 0); mainBorder.receiveShadow = true; scene.add(mainBorder);
+
+const tapeMat = new THREE.MeshStandardMaterial({ color: 0x060608, roughness: 0.3, metalness: 0.05 });
+const mainLine = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.009, 0.2), tapeMat);
+mainLine.position.set(0.6, 0.005, 0); mainLine.receiveShadow = true; scene.add(mainLine);
+[HOME, ...PX].forEach((x) => {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.007, 1.12), borderMat); b.position.set(x, 0.004, 0); scene.add(b);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.01, 1.02), tapeMat); m.position.set(x, 0.006, 0); scene.add(m);
+});
+
+const matAluminum = new THREE.MeshStandardMaterial({ color: 0xcbd0d6, roughness: 0.28, metalness: 0.88 });
+const matBrass = new THREE.MeshStandardMaterial({ color: 0xd4a44a, roughness: 0.25, metalness: 0.9 });
+const matBlackPcb = new THREE.MeshStandardMaterial({ color: 0x121519, roughness: 0.45, metalness: 0.15 });
+const matBluePcb = new THREE.MeshStandardMaterial({ color: 0x1a4f9c, roughness: 0.4, metalness: 0.12 });
+const matRedPcb = new THREE.MeshStandardMaterial({ color: 0xa61e24, roughness: 0.42, metalness: 0.1 });
+
+// ---------- Base Station & Clear Water Tank ----------
+const baseGroup = new THREE.Group();
+baseGroup.position.set(-8.0, 0, 2.35); scene.add(baseGroup);
+
+const baseDeck = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.1, 2.1), new THREE.MeshPhysicalMaterial({ color: 0xdbe2dd, roughness: 0.25, clearcoat: 0.6 }));
+baseDeck.position.set(0.45, 0.07, 0); baseDeck.castShadow = true; baseDeck.receiveShadow = true; baseGroup.add(baseDeck);
+
+[[-0.82,-0.9],[1.72,-0.9],[-0.82,0.9],[1.72,0.9]].forEach(([x,z]) => {
+  const f = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.03, 12), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 }));
+  f.position.set(x, 0.015, z); baseGroup.add(f);
+});
+
+const loadCell = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.09, 0.14), matAluminum);
+loadCell.position.set(-0.22, 0.16, 0); loadCell.castShadow = true; baseGroup.add(loadCell);
+const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.05, 28), new THREE.MeshStandardMaterial({ color: 0xd9831a, roughness: 0.35 }));
+platter.position.set(0, 0.23, 0); platter.castShadow = true; baseGroup.add(platter);
+const hxBoard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.2), new THREE.MeshStandardMaterial({ color: 0x16633b, roughness: 0.42 }));
+hxBoard.position.set(-0.68, 0.135, 0.65); baseGroup.add(hxBoard);
+
+// Water Volume + Top Meniscus + Bubbles
+const WATER_MAX_H = 1.44;
+const waterGeo = new THREE.CylinderGeometry(0.455, 0.455, WATER_MAX_H, 32);
+waterGeo.translate(0, WATER_MAX_H / 2, 0);
+const waterMesh = new THREE.Mesh(
+  waterGeo,
+  new THREE.MeshPhysicalMaterial({ color: 0x00a2ff, emissive: 0x004b88, emissiveIntensity: 0.65, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.9 })
+);
+waterMesh.position.set(0, 0.26, 0); waterMesh.renderOrder = 1; baseGroup.add(waterMesh);
+
+const waterSurface = new THREE.Mesh(
+  new THREE.CircleGeometry(0.456, 32),
+  new THREE.MeshBasicMaterial({ color: 0x99ecff, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
+);
+waterSurface.rotation.x = -Math.PI / 2; waterSurface.position.set(0, 0.26 + WATER_MAX_H * 0.42, 0);
+waterSurface.renderOrder = 2; baseGroup.add(waterSurface);
+
+const bubbles = Array.from({ length: 12 }, (_, i) => {
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.022 + (i % 3) * 0.008, 8, 6), new THREE.MeshBasicMaterial({ color: 0xe6f8ff, transparent: true, opacity: 0.85 }));
+  b.position.set(Math.cos(i * 1.3) * 0.26, 0.32 + (i % 6) * 0.09, Math.sin(i * 1.3) * 0.26);
+  b.userData.speed = 0.28 + (i % 4) * 0.14; b.renderOrder = 3; baseGroup.add(b);
+  return b;
+});
+
+const tankGlass = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.5, 0.5, 1.56, 32, 1, true),
+  new THREE.MeshPhysicalMaterial({ color: 0xdcf2ff, map: createTankScaleTexture(), roughness: 0.08, metalness: 0.08, clearcoat: 1, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide })
+);
+tankGlass.position.set(0, 1.03, 0); tankGlass.renderOrder = 4; baseGroup.add(tankGlass);
+
+const lowRing = new THREE.Mesh(new THREE.TorusGeometry(0.505, 0.009, 8, 36), new THREE.MeshBasicMaterial({ color: 0xff4545 }));
+lowRing.rotation.x = Math.PI / 2; lowRing.position.set(0, 0.26 + WATER_MAX_H * 0.2, 0); baseGroup.add(lowRing);
+
+const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.07, 32), new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.35 }));
+tankCap.position.set(0, 1.83, 0); tankCap.castShadow = true; baseGroup.add(tankCap);
+const breather = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 16), matBrass);
+breather.position.set(0, 1.88, 0); baseGroup.add(breather);
+
+const pumpGroup = new THREE.Group(); pumpGroup.position.set(1.38, 0.34, 0.25); baseGroup.add(pumpGroup);
+const pumpBody = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.56, 20), new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.4, metalness: 0.2 }));
+pumpBody.rotation.z = Math.PI / 2; pumpBody.position.x = -0.13; pumpBody.castShadow = true; pumpGroup.add(pumpBody);
+const pumpHead = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.34), new THREE.MeshStandardMaterial({ color: 0x1b6d75, roughness: 0.35 }));
+pumpHead.position.x = 0.14; pumpHead.castShadow = true; pumpGroup.add(pumpHead);
+const barb = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.14, 12), matBrass);
+barb.rotation.z = Math.PI / 2; barb.position.set(0.28, 0.04, 0); pumpGroup.add(barb);
+const pumpLedMat = new THREE.MeshStandardMaterial({ color: 0x441111, emissive: 0x330000, emissiveIntensity: 1.8 });
+const pumpLed = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), pumpLedMat);
+pumpLed.position.set(0.14, 0.21, 0); pumpGroup.add(pumpLed);
+
+const relayPcb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.025, 0.28), matBluePcb);
+relayPcb.position.set(0.95, 0.135, -0.72); baseGroup.add(relayPcb);
+const relayCube = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.15, 0.15), new THREE.MeshStandardMaterial({ color: 0x1e75d6, roughness: 0.35 }));
+relayCube.position.set(0.92, 0.22, -0.72); relayCube.castShadow = true; baseGroup.add(relayCube);
+const baseEsp = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.03, 0.28), matBlackPcb); baseEsp.position.set(0.1, 0.135, -0.72); baseGroup.add(baseEsp);
+const baseShield = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.16), matAluminum); baseShield.position.set(0.16, 0.165, -0.72); baseGroup.add(baseShield);
+
+const baseOled = createBaseOled();
+const oledBezel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.04), new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.4 }));
+oledBezel.position.set(1.05, 0.31, 0.85); oledBezel.rotation.x = -0.55; oledBezel.castShadow = true; baseGroup.add(oledBezel);
+const oledScr = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.27), new THREE.MeshBasicMaterial({ map: baseOled.tex }));
+oledScr.position.set(0, 0, 0.022); oledBezel.add(oledScr);
+
+// ---------- Phone + Cable ----------
+const phoneGroup = new THREE.Group();
+phoneGroup.position.set(-4.8, 0, 3.85); phoneGroup.rotation.y = 0.25; scene.add(phoneGroup);
+const phoneBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.24, 0.08), new THREE.MeshPhysicalMaterial({ color: 0x262b30, roughness: 0.22, metalness: 0.75 }));
+phoneBody.position.set(0, 0.65, 0); phoneBody.rotation.x = -0.25; phoneBody.castShadow = true; phoneGroup.add(phoneBody);
+const phoneScreen = createPhoneScreen();
+const phoneDisplay = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 1.12), new THREE.MeshBasicMaterial({ map: phoneScreen.tex }));
+phoneDisplay.position.set(0, 0, 0.042); phoneBody.add(phoneDisplay);
+const stand = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.5), new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.5, metalness: 0.4 }));
+stand.position.set(0, 0.07, -0.05); stand.castShadow = true; phoneGroup.add(stand);
+const charger = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.26), new THREE.MeshStandardMaterial({ color: 0xf0f2f4, roughness: 0.35 }));
+charger.position.set(0.95, 0.18, 0.05); charger.castShadow = true; phoneGroup.add(charger);
+const cable = new THREE.Mesh(
+  new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0.77,0.18,0.05), V(0.45,0.04,0.15), V(0.15,0.03,0.18), V(0,0.09,0.14)]), 24, 0.018, 8, false),
+  new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.6 })
+);
+cable.castShadow = true; phoneGroup.add(cable);
+
+// ---------- Dual-Output LeafBot Rover ----------
+const robotGroup = new THREE.Group(); scene.add(robotGroup);
+const lowerDeck = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.05, 0.66), new THREE.MeshPhysicalMaterial({ color: 0x1d6f78, roughness: 0.34, metalness: 0.35, clearcoat: 0.35 }));
+lowerDeck.position.set(0, 0.22, 0); lowerDeck.castShadow = true; lowerDeck.receiveShadow = true; robotGroup.add(lowerDeck);
+const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.04, 0.54), new THREE.MeshPhysicalMaterial({ color: 0x20262b, roughness: 0.18, metalness: 0.1, clearcoat: 0.85 }));
+upperDeck.position.set(-0.08, 0.42, 0); upperDeck.castShadow = true; robotGroup.add(upperDeck);
+
+const standoffGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.18, 6);
+[[-0.46,-0.22],[-0.46,0.22],[0.3,-0.22],[0.3,0.22]].forEach(([x,z]) => {
+  const s = new THREE.Mesh(standoffGeo, matBrass); s.position.set(x, 0.32, z); s.castShadow = true; robotGroup.add(s);
+});
+const lipo = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.28), new THREE.MeshStandardMaterial({ color: 0x1d4d8f, roughness: 0.35 }));
+lipo.position.set(-0.22, 0.31, 0); lipo.castShadow = true; robotGroup.add(lipo);
+
+const rubberMat = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.88 });
+const gearboxMat = new THREE.MeshStandardMaterial({ color: 0xe3a018, roughness: 0.45 });
+const tireGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.12, 28); tireGeo.rotateX(Math.PI / 2);
+const rimGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.128, 18); rimGeo.rotateX(Math.PI / 2);
+const treadGeo = new THREE.BoxGeometry(0.025, 0.02, 0.126);
+
+const wheels = [-0.39, 0.39].map((z) => {
+  const gb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.12), gearboxMat);
+  gb.position.set(-0.14, 0.19, z > 0 ? 0.24 : -0.24); gb.castShadow = true; robotGroup.add(gb);
+  const wg = new THREE.Group(); wg.position.set(-0.14, 0.22, z); robotGroup.add(wg);
+  const tire = new THREE.Mesh(tireGeo, rubberMat); tire.castShadow = true; wg.add(tire);
+  wg.add(new THREE.Mesh(rimGeo, matAluminum));
+  for (let k = 0; k < 14; k++) {
+    const a = (k / 14) * Math.PI * 2, lug = new THREE.Mesh(treadGeo, rubberMat);
+    lug.position.set(Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0); lug.rotation.z = a + Math.PI / 2; wg.add(lug);
+  }
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf27c22, roughness: 0.4 }));
+  dot.position.set(0.08, 0, z > 0 ? 0.068 : -0.068); wg.add(dot);
+  return wg;
+});
+
+const casterMount = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 12), matAluminum);
+casterMount.position.set(0.44, 0.15, 0); robotGroup.add(casterMount);
+const casterBall = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), matAluminum);
+casterBall.position.set(0.44, 0.075, 0); casterBall.castShadow = true; robotGroup.add(casterBall);
+
+const espPcb = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.025, 0.22), matBlackPcb); espPcb.position.set(-0.18, 0.455, 0); robotGroup.add(espPcb);
+const espShield = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.032, 0.14), matAluminum); espShield.position.set(-0.12, 0.482, 0); robotGroup.add(espShield);
+const espAntenna = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.014, 0.16), new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.5 }));
+espAntenna.position.set(-0.35, 0.465, 0); robotGroup.add(espAntenna);
+[-0.09, 0.09].forEach((zOff) => {
+  for (let i = -3; i <= 3; i++) {
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.035, 6), matBrass);
+    pin.position.set(-0.18 + i * 0.04, 0.47, zOff); robotGroup.add(pin);
+  }
+});
+
+const statusMat = new THREE.MeshStandardMaterial({ color: 0x888888, emissive: 0x888888, emissiveIntensity: 1.8 });
+const statusLed = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 12), statusMat);
+statusLed.position.set(-0.46, 0.465, 0); robotGroup.add(statusLed);
+
+const driverPcb = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.024, 0.15), matRedPcb); driverPcb.position.set(0.26, 0.455, 0); robotGroup.add(driverPcb);
+const ultraPcb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.18, 0.48), matBluePcb); ultraPcb.position.set(0.55, 0.33, 0); ultraPcb.castShadow = true; robotGroup.add(ultraPcb);
+
+const transGeo = new THREE.CylinderGeometry(0.088, 0.088, 0.08, 20); transGeo.rotateZ(Math.PI / 2);
+const meshFaceMat = new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: 0.6, metalness: 0.7 });
+[-0.13, 0.13].forEach((z) => {
+  const can = new THREE.Mesh(transGeo, matAluminum); can.position.set(0.595, 0.33, z); can.castShadow = true; robotGroup.add(can);
+  const g = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.01, 16), meshFaceMat); g.rotation.z = Math.PI / 2; g.position.set(0.636, 0.33, z); robotGroup.add(g);
+});
+
+const ultraWave = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.11, 24), new THREE.MeshBasicMaterial({ color: 0x4deeea, transparent: true, opacity: 0, side: THREE.DoubleSide }));
+ultraWave.rotation.y = Math.PI / 2; ultraWave.position.set(0.66, 0.33, 0); robotGroup.add(ultraWave);
+
+const irLeds = [-0.14, 0.14].map((z) => {
+  const h = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.09), matBluePcb); h.position.set(0.46, 0.14, z); robotGroup.add(h);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x551818, emissive: 0x220000, emissiveIntensity: 1.5 });
+  const e = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 8), mat); e.position.set(0.46, 0.105, z); robotGroup.add(e);
+  return mat;
+});
+
+// Dual-Output T-Manifold Mast + Left & Right Nozzles + Transparent Branch Water Tubes
+const mastV = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.7, 14), matAluminum);
+mastV.position.set(0.05, 0.77, 0); mastV.castShadow = true; robotGroup.add(mastV);
+const manifold = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.14, 14), matBrass);
+manifold.rotation.x = Math.PI / 2; manifold.position.set(0.05, 1.12, 0); robotGroup.add(manifold);
+const crossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 2.7, 14), matAluminum);
+crossBar.rotation.x = Math.PI / 2; crossBar.position.set(0.05, 1.12, 0); crossBar.castShadow = true; robotGroup.add(crossBar);
+
+const valveLedMat = new THREE.MeshStandardMaterial({ color: 0x224422, emissive: 0x002200, emissiveIntensity: 1.6 });
+[-0.22, 0.22].forEach((z) => {
+  const valve = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.1), matBluePcb); valve.position.set(0.05, 1.12, z); robotGroup.add(valve);
+  const vLed = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), valveLedMat); vLed.position.set(0.05, 1.18, z); robotGroup.add(vLed);
+});
+[-1.35, 1.35].forEach((z) => {
+  const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.013, 0.1, 12), matBrass);
+  noz.position.set(0.05, 1.06, z); noz.castShadow = true; robotGroup.add(noz);
+});
+
+const branchCurves = [-1, 1].map((side) => new THREE.CatmullRomCurve3([V(0.05, 1.15, 0), V(0.05, 1.16, side * 0.65), V(0.05, 1.11, side * 1.35)]));
+const branchInnerMat = new THREE.MeshBasicMaterial({ color: 0x1b6ca8, transparent: true, opacity: 0.4 });
+const branchOuterMat = new THREE.MeshPhysicalMaterial({ color: 0xe6f4ff, roughness: 0.15, transparent: true, opacity: 0.3, depthWrite: false });
+branchCurves.forEach((c) => {
+  robotGroup.add(new THREE.Mesh(new THREE.TubeGeometry(c, 20, 0.013, 6, false), branchInnerMat));
+  robotGroup.add(new THREE.Mesh(new THREE.TubeGeometry(c, 20, 0.024, 8, false), branchOuterMat));
+});
+
+// ---------- 6 Plants in 2 Columns ----------
+const clayTex = createClayTexture();
+const { map: soilMap, bump: soilBump } = createSoilTextures();
+const clayMat = new THREE.MeshStandardMaterial({ map: clayTex, roughness: 0.78, metalness: 0.02 });
+const leafMat = new THREE.MeshPhysicalMaterial({ color: 0x458b42, roughness: 0.42, clearcoat: 0.25, side: THREE.DoubleSide });
+const stemMat = new THREE.MeshStandardMaterial({ color: 0x3b6633, roughness: 0.72 });
+
+const leafShape = new THREE.Shape();
+leafShape.moveTo(0, 0); leafShape.quadraticCurveTo(0.14, 0.22, 0.08, 0.48);
+leafShape.quadraticCurveTo(0, 0.62, 0, 0.66); leafShape.quadraticCurveTo(0, 0.62, -0.08, 0.48);
+leafShape.quadraticCurveTo(-0.14, 0.22, 0, 0);
+const leafGeo = new THREE.ShapeGeometry(leafShape, 10);
+const posAttr = leafGeo.attributes.position;
+for (let i = 0; i < posAttr.count; i++) posAttr.setZ(i, -Math.pow(posAttr.getY(i), 1.7) * 0.26);
+leafGeo.computeVertexNormals();
+
+const saucerGeo = new THREE.LatheGeometry([
+  new THREE.Vector2(0,0), new THREE.Vector2(0.43,0), new THREE.Vector2(0.49,0.07),
+  new THREE.Vector2(0.46,0.075), new THREE.Vector2(0.41,0.02), new THREE.Vector2(0,0.02)
+], 32);
+const potGeo = new THREE.LatheGeometry([
+  new THREE.Vector2(0,0.02), new THREE.Vector2(0.36,0.02), new THREE.Vector2(0.48,0.56),
+  new THREE.Vector2(0.52,0.57), new THREE.Vector2(0.52,0.65), new THREE.Vector2(0.44,0.65),
+  new THREE.Vector2(0.43,0.58)
+], 32);
+
+const plants = PLANT_SPECS.map((spec) => {
+  const g = new THREE.Group(); g.position.set(spec.x, 0, spec.z); scene.add(g);
+  const s = new THREE.Mesh(saucerGeo, clayMat); s.castShadow = true; s.receiveShadow = true; g.add(s);
+  const p = new THREE.Mesh(potGeo, clayMat); p.castShadow = true; p.receiveShadow = true; g.add(p);
+
+  const soilMat = new THREE.MeshPhysicalMaterial({ map: soilMap, bumpMap: soilBump, bumpScale: 0.035, color: 0xffffff, roughness: 0.94, clearcoat: 0 });
+  const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.42, 0.05, 28), soilMat);
+  soil.position.y = 0.58; soil.receiveShadow = true; g.add(soil);
+
+  const leavesGroup = new THREE.Group(); leavesGroup.position.y = 0.6; g.add(leavesGroup);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.036, 0.28, 10), stemMat);
+  stem.position.y = 0.14; stem.castShadow = true; leavesGroup.add(stem);
+  for (let k = 0; k < 7; k++) {
+    const tier = k < 4 ? 0 : 1, blade = new THREE.Mesh(leafGeo, leafMat);
+    blade.position.y = 0.14 + tier * 0.12; blade.rotation.order = 'YXZ';
+    blade.rotation.y = k * ((Math.PI * 2) / 7) + (k % 2) * 0.22;
+    blade.rotation.x = tier === 0 ? 0.85 : 0.45; blade.scale.setScalar(tier === 0 ? 1.0 : 0.76);
+    blade.castShadow = true; leavesGroup.add(blade);
+  }
+  return { group: g, soilMat, leavesGroup, name: spec.name, wet: 0, k: 0 };
+});
+
+// Obstacle
+const obstacle = new THREE.Mesh(
+  new THREE.BoxGeometry(0.56, 0.52, 0.56),
+  new THREE.MeshStandardMaterial({ map: createCardboardTexture(), roughness: 0.85, metalness: 0.02 })
+);
+obstacle.position.set(OBX, 0.26, 0); obstacle.castShadow = true; obstacle.receiveShadow = true; obstacle.visible = false;
+scene.add(obstacle);
+
+// Clear Supply Hose + Luminous Water Pulses (Visible Against Black Background)
+scene.updateMatrixWorld(true);
+const pumpOutWorld = new THREE.Vector3(); barb.getWorldPosition(pumpOutWorld);
+const tubeOuterMat = new THREE.MeshPhysicalMaterial({ color: 0xe6f4ff, roughness: 0.12, transparent: true, opacity: 0.3, depthWrite: false, clearcoat: 1 });
+const tubeInnerMat = new THREE.MeshBasicMaterial({ color: 0x165a8a, transparent: true, opacity: 0.45 });
+let tubeOuter = null, tubeInner = null, mainCurve = null, lastTubeX = null, lastTubeRot = null;
+
+const pulseGeo = new THREE.SphereGeometry(0.024, 8, 6);
+const pulseMat = new THREE.MeshBasicMaterial({ color: 0x7ae8ff });
+const mainPulses = Array.from({ length: 12 }, (_, i) => {
+  const m = new THREE.Mesh(pulseGeo, pulseMat); m.visible = false; scene.add(m);
+  return { m, u: i / 12 };
+});
+const branchPulses = [-1, 1].flatMap((side, bIdx) =>
+  Array.from({ length: 4 }, (_, i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 5), pulseMat); m.visible = false; robotGroup.add(m);
+    return { m, u: i / 4, bIdx };
+  })
+);
+
+function tipsWorld() {
+  robotGroup.updateMatrixWorld(true);
+  return [robotGroup.localToWorld(V(0.05, 1.01, -1.35)), robotGroup.localToWorld(V(0.05, 1.01, 1.35))];
+}
+function updateTube(force = false) {
+  if (!force && Math.abs(S.x - lastTubeX) < 1e-4 && Math.abs(S.rot - lastTubeRot) < 1e-4) return;
+  lastTubeX = S.x; lastTubeRot = S.rot;
+  robotGroup.updateMatrixWorld(true);
+  const rear = robotGroup.localToWorld(V(-0.68, 0.08, 0.08)), g0 = V(-6.1, 0.05, 1.9);
+  mainCurve = new THREE.CatmullRomCurve3([
+    pumpOutWorld.clone(), g0, g0.clone().lerp(rear, 0.35), g0.clone().lerp(rear, 0.7),
+    rear, robotGroup.localToWorld(V(-0.35, 0.36, 0)), robotGroup.localToWorld(V(0.05, 0.88, 0)), robotGroup.localToWorld(V(0.05, 1.15, 0))
+  ]);
+  const gOut = new THREE.TubeGeometry(mainCurve, 52, 0.038, 8, false);
+  const gIn = new THREE.TubeGeometry(mainCurve, 52, 0.02, 6, false);
+  if (tubeOuter) {
+    tubeOuter.geometry.dispose(); tubeOuter.geometry = gOut;
+    tubeInner.geometry.dispose(); tubeInner.geometry = gIn;
+  } else {
+    tubeOuter = new THREE.Mesh(gOut, tubeOuterMat); tubeInner = new THREE.Mesh(gIn, tubeInnerMat);
+    scene.add(tubeInner); scene.add(tubeOuter);
+  }
+}
+
+// Dual Water Streams, Droplets, Splashes & Signal Packets
+const dropGeo = new THREE.SphereGeometry(0.036, 10, 8);
+const dropMat = new THREE.MeshBasicMaterial({ color: 0x70d6ff });
+const streamGeo = new THREE.CylinderGeometry(0.013, 0.009, 1, 8);
+const streamMat = new THREE.MeshBasicMaterial({ color: 0x7ce0ff, transparent: true, opacity: 0.85 });
+const streamL = new THREE.Mesh(streamGeo, streamMat); streamL.visible = false; scene.add(streamL);
+const streamR = new THREE.Mesh(streamGeo, streamMat); streamR.visible = false; scene.add(streamR);
+
+const ringGeo = new THREE.RingGeometry(0.03, 0.05, 20);
+const wetSoilColor = new THREE.Color(0x523c28);
+let drops = [], splashes = [], packets = [], logs = [];
+const pkGeo = new THREE.SphereGeometry(0.11, 14, 12);
+
+function spawnDualDrops() {
+  tipsWorld().forEach((t) => {
+    const m = new THREE.Mesh(dropGeo, dropMat);
+    m.position.copy(t); m.position.x += (Math.random() - 0.5) * 0.05;
+    scene.add(m); drops.push({ m, v: 0 });
+  });
+}
+function log(s) { logs.push(s); if (logs.length > 8) logs.shift(); $('log').textContent = logs.join('\n'); }
+function anchor(o) { const p = new THREE.Vector3(); o.getWorldPosition(p); return p; }
+function pk(a, b, label, col = 0xffc400) {
+  const m = new THREE.Mesh(pkGeo, new THREE.MeshBasicMaterial({ color: col }));
+  scene.add(m); packets.push({ a, b, m, t: 0 }); log(label); blip(col === 0xff4040 ? 220 : 660);
+}
+
+const labels = [
+  [phoneGroup, 'Phone (MacroDroid + Alerts)', 1.5],
+  [baseGroup, 'Base: HX711 Scale, Pump & Tank', 2.25],
+  [robotGroup, 'LeafBot (Dual Water Outputs)', 1.65]
+];
+plants.forEach((p) => labels.push([p.group, p.name, 1.4]));
+labels.forEach((l) => { l.el = document.createElement('div'); l.el.className = 'lbl'; l.el.textContent = l[1]; stage.appendChild(l.el); });
+
+// Camera Presets
+let camMode = 'overview', camAnimating = false;
+const camGoal = { pos: V(4.5, 10.2, 15.6), target: V(-0.5, 0.4, 0.2) };
+function setCamPreset(mode) {
+  camMode = mode;
+  document.querySelectorAll('.cam-bar button').forEach((b) => b.classList.toggle('active', b.dataset.cam === mode));
+  if (mode === 'overview') { camGoal.pos.set(4.5, 10.2, 15.6); camGoal.target.set(-0.5, 0.4, 0.2); camAnimating = true; }
+  else if (mode === 'base') { camGoal.pos.set(-4.3, 3.0, 5.6); camGoal.target.set(-7.8, 0.9, 2.3); camAnimating = true; }
+  else if (mode === 'phone') { camGoal.pos.set(-3.2, 1.9, 6.4); camGoal.target.set(-4.8, 0.7, 3.8); camAnimating = true; }
+  else if (mode === 'plants') { camGoal.pos.set(9.8, 7.6, 5.8); camGoal.target.set(1.5, 0.4, 0); camAnimating = true; }
+}
+document.querySelectorAll('.cam-bar button').forEach((b) => { b.onclick = () => setCamPreset(b.dataset.cam); });
+controls.addEventListener('start', () => {
+  camAnimating = false;
+  if (camMode !== 'follow') document.querySelectorAll('.cam-bar button').forEach((b) => b.classList.remove('active'));
+});
+
+// ---------- Simulation State Machine with Start/Stop Mode ----------
+let S, idx = -1, cur = null, done = false, holdT = 0, playing = true, speed = 1, lx = HOME;
+const CODES = ['ESTOP', 'BAD_PLANT', 'BUSY', 'NO_SCALE', 'LOW_WATER', 'STATION_LIMIT', 'WAIT', 'DAILY_LIMIT'];
+const RULES = [
+  'Emergency stop is not pressed', 'Station number (1–3) is valid', 'Pump is not already running',
+  'HX711 load cell scale is connected', 'Tank water >= 200 ml minimum', 'Station under daily cycle limit',
+  'Cooldown time since last pulse passed', 'Daily water limit (500 ml) not exceeded'
+];
+$('chk').innerHTML = RULES.map((r) => `<li>- ${r}</li>`).join('');
+function resetChecks() { [...$('chk').children].forEach((li, i) => { li.className = ''; li.textContent = `- ${RULES[i]}`; }); $('res').textContent = ''; }
+function mark(j, pass) { const li = $('chk').children[j]; li.className = pass ? 'ok' : 'no'; li.textContent = `${pass ? '✓ ' : '✗ '}${RULES[j]}`; }
+
+function triggerRefillAlert(reasonText) {
+  if (S.refillAlert) return;
+  S.refillAlert = true;
+  phoneScreen.update(S.chg, reasonText, S.tank, true);
+  pk(baseGroup, phoneGroup, `Base -> Phone: ALERT REFILL TANK (${Math.round(S.tank)} ml)`, 0xff4040);
+  alertChime();
+}
+
+function moveTo(tx, dir, dt) {
+  const ahead = obstacle.visible && dir > 0 && S.x < OBX - 0.3;
+  S.dist = ahead ? Math.round((OBX - 0.25 - (S.x + 0.55)) * 16) : -1;
+  if (ahead && S.dist < 15) {
+    if (!S.blocked) { S.blocked = true; S.blockT = 0; log(`HC-SR04: ${S.dist} cm -> BLOCKED`); }
+    S.state = 'Stopped - obstacle'; S.moving = false; S.irL = S.irR = 0; S.blockT += dt;
+    if (S.blockT > 3) { obstacle.visible = false; $('obs').checked = false; }
+    return false;
+  }
+  if (S.blocked) { S.blocked = false; S.state = dir > 0 ? 'Going (Dual pass)' : 'Returning home'; log('Path clear -> resuming'); }
+  S.moving = true;
+  const rem = Math.abs(tx - S.x), want = Math.min(1.7, 0.5 + rem * 1.6);
+  S.v += (want - S.v) * Math.min(1, dt * 4);
+  S.x += dir * Math.min(S.v * dt, rem);
+  const w = Math.sin(performance.now() / 200);
+  S.irL = w > 0.6 ? 1 : 0; S.irR = w < -0.6 ? 1 : 0;
+  return Math.abs(tx - S.x) < 1e-3;
+}
+
+const steps = [];
+const add = (title, text, code, enter, upd) => steps.push({ title, text, code, title0: title, text0: text, enter: enter || (() => {}), upd, t: 0 });
+const W = (d) => (dt, s) => (s.t += dt) >= d;
+
+// Step 0: Standby waiting for START command
+add(
+  'Standby Mode: Ready for START command',
+  'LeafBot is parked on Home. The clear acrylic tank holds 420 ml of blue water (red ring = 200 ml minimum). Press "▶ START WORK" to command the phone to send GET /start over Wi-Fi.',
+  'robot: state = PARKED   awaiting GET /start?k=KEY',
+  () => { S.started = false; $('stageStart').classList.remove('hidden'); $('bStart').disabled = false; $('bStop').disabled = true; },
+  () => S.started
+);
+
+// Step 1: Phone starts charging & sends /start
+add(
+  'Start Mode Command Sent (/start)',
+  'MacroDroid detects Start Mode (USB power connected) and fires an HTTP GET /start?k=KEY command over Wi-Fi to LeafBot ESP32.',
+  'MacroDroid: GET http://ROBOT_IP/start?k=KEY -> 200 OK',
+  () => {
+    S.chg = true; $('stageStart').classList.add('hidden'); $('bStart').disabled = true; $('bStop').disabled = false;
+    phoneScreen.update(true, 'GET /start?k=KEY', S.tank, S.refillAlert);
+    pk(phoneGroup, robotGroup, 'Phone -> Robot: GET /start?k=KEY');
+  },
+  W(1.8)
+);
+
+// Step 2: Battery check
+add(
+  'Battery check (7.40 V OK)',
+  'LeafBot checks its 2S LiPo pack via voltage divider (7.40 V >= 6.60 V) and begins a single outbound dual-watering run.',
+  'if (readBatteryV() >= 6.6) state = GOING',
+  () => { S.state = 'Going (Dual pass)'; log('Battery 7.40 V OK -> Starting run'); },
+  W(1.5)
+);
+
+// Stations 1, 2, 3 (Dual-output watering)
+STATIONS.forEach((st, idxSt) => {
+  const stNum = idxSt + 1;
+  add(
+    `Following line to ${st.label}`,
+    `IR sensors track the black tape while HC-SR04 scans ahead. One stop at Station ${stNum} waters BOTH Column 1 and Column 2 together.`,
+    `followLine();  target = Station ${stNum}`,
+    () => { S.state = `Going to Station ${stNum}`; },
+    (dt) => moveTo(st.x, 1, dt)
+  );
+  add(
+    `Cross-mark ${stNum}: dual nozzles aligned`,
+    `Both IR sensors read black tape. Left nozzle is centered over ${plants[st.leftIdx].name} and Right nozzle over ${plants[st.rightIdx].name}.`,
+    `cross = onBlackL() && onBlackR();  station = ${stNum}`,
+    () => { S.plant = st.label; S.state = `Watering Stn ${stNum} (L+R)`; S.moving = false; S.irL = S.irR = 1; log(`Cross-mark ${stNum}: L+R aligned`); },
+    W(1.1)
+  );
+  add(
+    `Requesting 80 ml pulse at Station ${stNum}`,
+    'Robot sends HTTP GET /api/pump to the Base Station (40 ml Left + 40 ml Right = 80 ml total).',
+    `requestPump(${stNum}, 80ml) -> GET /api/pump?k=KEY&stn=${stNum}`,
+    () => { pk(robotGroup, baseGroup, `Robot -> Base: GET /api/pump?stn=${stNum}`); },
+    W(1.3)
+  );
+  add(
+    'Base station checks safety rules',
+    'Base ESP32 evaluates all 8 hardware safety checks (ESTOP, HX711 scale, 200 ml minimum water lock, daily limit).',
+    `tryPump(${stNum}, 80ml)`,
+    (s) => {
+      const bad = [false, false, false, false, S.tank < LOW_ML, S.drips[idxSt] >= 3, false, S.daily + 80 > 500];
+      s.f = bad.indexOf(true); S.deny = s.f >= 0; S.reason = s.f >= 0 ? CODES[s.f] : ''; resetChecks();
+    },
+    (dt, s) => {
+      s.t += dt; const k = Math.floor(s.t / 0.2);
+      for (let j = 0; j < 8 && j <= k; j++) { if (s.f >= 0 && j > s.f) break; mark(j, j !== s.f); }
+      if (s.t >= (s.f >= 0 ? s.f + 1 : 8) * 0.2 + 0.6) {
+        $('res').textContent = S.deny ? `Answer: DENY:${S.reason}` : 'Answer: OK (80 ml)';
+        if (S.deny && s.f === 4) triggerRefillAlert('DENY: LOW_WATER');
+        return true;
+      }
+      return false;
+    }
+  );
+  add(
+    `Dual watering active at Station ${stNum} (-80 ml)`,
+    '12V pump pushes clear cyan-blue water through the hose and T-manifold out BOTH nozzles. Watch the tank level drop live!',
+    'relayWrite(true);  flow = 40 ml/s (L:40ml + R:40ml)',
+    (s) => {
+      s.pumped = 0;
+      if (S.deny) {
+        s.title = `Station ${stNum}: Refused (Low Tank!)`;
+        s.text = 'Base refused pump (tank < 200 ml) and sent a REFILL alert to the phone to protect the pump from running dry.';
+        s.code = `tryPump() -> "${S.reason}"`;
+        pk(baseGroup, robotGroup, `Base -> Robot: DENY:${S.reason}`, 0xff4040); log(`Pump refused: ${S.reason}`);
+      } else {
+        S.pump = true; S.drips[idxSt]++;
+        pk(baseGroup, robotGroup, `Base -> Robot: OK (Pump ON)`, 0x22cc66);
+        log(`Pump ON Stn ${stNum}: draining 80 ml`);
+      }
+    },
+    (dt, s) => {
+      s.t += dt;
+      if (S.deny) return s.t >= 1.8;
+      const DUR = 2.0;
+      if (s.t < DUR) {
+        const want = Math.min(80, (s.t / DUR) * 80);
+        const delta = want - s.pumped;
+        s.pumped = want;
+        S.tank = Math.max(0, S.tank - delta);
+        S.daily += delta;
+        if (Math.random() < dt * 24) spawnDualDrops();
+        phoneScreen.update(S.chg, `Used: ${Math.round(S.daily)} ml`, S.tank, S.refillAlert);
+        if (S.tank < LOW_ML && !S.refillAlert) triggerRefillAlert('LOW WATER < 200 ml');
+      }
+      if (s.t >= DUR && S.pump) {
+        S.pump = false;
+        plants[st.leftIdx].wet = 1; plants[st.rightIdx].wet = 1;
+        log(`Pump OFF | Tank: ${Math.round(S.tank)} ml | Used: ${Math.round(S.daily)} ml`);
+      }
+      return s.t >= DUR + 0.5;
+    }
+  );
+});
+
+const UTURN_STEP_IDX = steps.length;
+add(
+  'U-turn at end of track',
+  'All 6 plants (both columns) were watered in one single pass! LeafBot now spins 180° to head straight back home.',
+  'turnAround();  state = RETURNING',
+  () => { S.state = 'U-turn to return'; S.irL = S.irR = 0; S.moving = false; log('All stations watered -> U-turn'); },
+  (dt) => { S.rot = Math.min(Math.PI, S.rot + dt * 2.6); return S.rot >= Math.PI; }
+);
+
+add(
+  'Returning straight to Home',
+  'Because both columns were already watered on the outbound pass, LeafBot drives directly back to the Home mark.',
+  'RETURNING: moveTo(HOME)',
+  () => { S.state = 'Returning home'; S.moving = true; },
+  (dt) => moveTo(HOME, -1, dt)
+);
+
+add(
+  'Parked: Run complete',
+  '',
+  'state = PARKED; stopMotors()',
+  (s) => {
+    S.state = 'Parked'; S.moving = false; S.plant = 'Home';
+    $('bStart').disabled = false; $('bStop').disabled = true; $('stageStart').classList.remove('hidden');
+    s.text = `Returned Home. Total water used: ${Math.round(S.daily)} ml (Tank remaining: ${Math.round(S.tank)} ml). ${S.refillAlert ? '⚠ Phone is alerting: REFILL WATER TANK!' : 'Press START WORK or Refill tank to run again.'}`;
+  },
+  W(2.2)
+);
+
+add(
+  'Stop Mode: Phone disconnected (/stop)',
+  'MacroDroid sends /stop. If the tank dropped below 200 ml, the phone keeps flashing the red REFILL WATER TANK alert until you click "Refill tank".',
+  'MacroDroid: GET /stop?k=KEY',
+  () => {
+    S.chg = false;
+    phoneScreen.update(false, S.refillAlert ? 'REFILL TANK!' : 'Run Finished', S.tank, S.refillAlert);
+    pk(phoneGroup, robotGroup, 'Phone -> Robot: GET /stop?k=KEY');
+  },
+  W(2)
+);
+
+function showStep() {
+  $('sn').textContent = `Step ${idx + 1} of ${steps.length}`;
+  $('st').textContent = cur.title; $('sd').textContent = cur.text; $('sc').textContent = cur.code;
+  $('prog').style.width = `${((idx + 1) / steps.length) * 100}%`;
+}
+function startStep(i) {
+  idx = i; cur = steps[i]; cur.t = 0; cur.title = cur.title0; cur.text = cur.text0; done = false; holdT = 0;
+  packets.forEach((p) => scene.remove(p.m)); packets = []; cur.enter(cur); showStep();
+}
+function skip() {
+  if (idx === 0 && !S.started) { startCommand(); return; }
+  if (!done) { let n = 0; while (!done && n++ < 800) done = cur.upd(0.05, cur); }
+  if (idx < steps.length - 1) startStep(idx + 1);
+}
+
+function startCommand() {
+  unlockAudio();
+  if (!playing) { playing = true; $('bPlay').textContent = 'Pause'; }
+  if (idx === 0) {
+    S.started = true;
+    startStep(1);
+  } else if (idx >= steps.length - 2) {
+    reset(true);
+  }
+}
+
+function stopCommand() {
+  unlockAudio();
+  S.chg = false; S.pump = false;
+  phoneScreen.update(false, 'STOP -> Go Home', S.tank, S.refillAlert);
+  pk(phoneGroup, robotGroup, 'Phone -> Robot: GET /stop?k=KEY (Return Home)', 0xff9a00);
+  if (idx < UTURN_STEP_IDX) startStep(UTURN_STEP_IDX);
+}
+
+function refillTank() {
+  unlockAudio();
+  S.tank = CAP;
+  S.refillAlert = false;
+  phoneScreen.update(S.chg, 'Tank Refilled!', S.tank, false);
+  pk(baseGroup, phoneGroup, 'Base -> Phone: Tank Refilled (1000 ml OK)', 0x22cc66);
+  log('Tank refilled to 1000 ml -> Phone alert cleared');
+  $('low').checked = false;
+}
+
+function reset(autoStart = false) {
+  const initTank = $('low').checked ? 150 : 420;
+  S = {
+    x: HOME, v: 0, rot: 0, state: 'Parked', plant: 'Home', batt: 7.4, dist: -1,
+    tank: initTank, daily: 0, pump: false, chg: false, irL: 0, irR: 0,
+    moving: false, blocked: false, blockT: 0, drips: [0,0,0], deny: false, reason: '',
+    refillAlert: initTank < LOW_ML, started: autoStart
+  };
+  lx = HOME;
+  phoneScreen.update(false, S.refillAlert ? 'LOW TANK!' : 'Standby', S.tank, S.refillAlert);
+  plants.forEach((p) => { p.wet = 0; p.k = 0; p.soilMat.color.setHex(0xffffff); p.soilMat.roughness = 0.94; p.soilMat.clearcoat = 0; p.leavesGroup.scale.setScalar(1); });
+  drops.forEach((d) => scene.remove(d.m)); drops = [];
+  splashes.forEach((s) => scene.remove(s.m)); splashes = [];
+  logs = []; $('log').textContent = ''; resetChecks(); updateTube(true);
+  startStep(autoStart ? 1 : 0);
+}
+
+$('bStart').onclick = startCommand;
+$('stageStart').onclick = startCommand;
+$('bStop').onclick = stopCommand;
+$('bRefill').onclick = refillTank;
+$('bPlay').onclick = () => { playing = !playing; $('bPlay').textContent = playing ? 'Pause' : 'Auto-play'; };
+$('bNext').onclick = skip;
+$('bRestart').onclick = () => reset(false);
+$('spd').onchange = (e) => { speed = +e.target.value; };
+$('obs').onchange = (e) => { obstacle.visible = e.target.checked; };
+$('low').onchange = (e) => {
+  S.tank = e.target.checked ? 150 : 420;
+  if (S.tank < LOW_ML) triggerRefillAlert('LOW WATER < 200 ml');
+  else { S.refillAlert = false; phoneScreen.update(S.chg, 'Tank Updated', S.tank, false); }
+};
+$('snd').onchange = (e) => { sndOn = e.target.checked; unlockAudio(); };
+
+const stateColor = (s) => s.startsWith('Going') || s.startsWith('U-turn') ? 0x22cc66 : s.startsWith('Watering') ? 0x2f9bff : s.startsWith('Stopped') ? 0xff9a00 : s.startsWith('Returning') ? 0xb36bff : 0x888888;
+let last = performance.now(), lastOledTick = 0;
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000) * speed;
+  last = now;
+
+  if (!done) done = cur.upd(dt, cur);
+  else { holdT += dt; if (playing && idx < steps.length - 1 && holdT > 1.0) startStep(idx + 1); }
+
+  robotGroup.position.set(S.x, S.moving ? Math.abs(Math.sin(now / 90)) * 0.005 : 0, S.moving ? Math.sin(now / 200) * 0.028 : 0);
+  robotGroup.rotation.y = S.rot + (S.moving ? Math.sin(now / 200) * 0.05 : 0);
+
+  const fwd = (S.x - lx) * Math.cos(S.rot); lx = S.x;
+  wheels.forEach((w) => { w.rotation.z -= fwd / 0.22; });
+
+  irLeds.forEach((mat, i) => {
+    const on = i === 0 ? S.irL : S.irR;
+    mat.color.setHex(on ? 0xff3b3b : 0x551818); mat.emissive.setHex(on ? 0xff2222 : 0x220000);
+  });
+  const sc = stateColor(S.state); statusMat.color.setHex(sc); statusMat.emissive.setHex(sc);
+  valveLedMat.color.setHex(S.pump ? 0x00ff88 : 0x224422);
+  valveLedMat.emissive.setHex(S.pump ? 0x00cc66 : 0x002200);
+
+  if (S.state.startsWith('Going') || S.state.startsWith('Returning') || S.blocked) {
+    const uPhase = (now % 900) / 900;
+    ultraWave.scale.setScalar(1 + uPhase * 5); ultraWave.material.opacity = (1 - uPhase) * 0.45;
+  } else ultraWave.material.opacity = 0;
+
+  // Water in Tank (drops in real time as S.tank decreases!)
+  pumpLedMat.color.setHex(S.pump ? 0xff3030 : 0x441111);
+  pumpLedMat.emissive.setHex(S.pump ? 0xff1111 : 0x220000);
+  const waterFrac = Math.max(0.02, S.tank / CAP);
+  waterMesh.scale.y = waterFrac;
+  const topY = 0.26 + WATER_MAX_H * waterFrac;
+  waterSurface.position.y = topY + (S.pump ? Math.sin(now * 0.03) * 0.015 : 0);
+  bubbles.forEach((b) => {
+    b.position.y += b.userData.speed * dt * (S.pump ? 3.2 : 0.45);
+    if (b.position.y > topY - 0.04) b.position.y = 0.3;
+    b.visible = b.position.y < topY;
+  });
+
+  if (now - lastOledTick > 150) { lastOledTick = now; baseOled.update(S.tank, S.pump, S.daily); }
+
+  plants.forEach((p, idxP) => {
+    if (p.wet && p.k < 1) {
+      p.k = Math.min(1, p.k + dt * 0.8);
+      p.soilMat.color.setHex(0xffffff).lerp(wetSoilColor, p.k);
+      p.soilMat.roughness = 0.94 - p.k * 0.52; p.soilMat.clearcoat = p.k * 0.65;
+      p.leavesGroup.scale.setScalar(1 + 0.1 * p.k);
+    }
+    p.leavesGroup.rotation.z = Math.sin(now * 0.0015 + idxP) * 0.025;
+  });
+
+  drops = drops.filter((d) => {
+    d.v += 9 * dt; d.m.position.y -= d.v * dt;
+    if (d.m.position.y < 0.61) {
+      const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x9fd2ff, transparent: true, opacity: 0.75, side: THREE.DoubleSide }));
+      r.position.set(d.m.position.x, 0.61, d.m.position.z); r.rotation.x = -Math.PI / 2;
+      scene.add(r); splashes.push({ m: r, t: 0 }); scene.remove(d.m); return false;
+    }
+    return true;
+  });
+  splashes = splashes.filter((s) => {
+    s.t += dt; const k = s.t / 0.5;
+    if (k >= 1) { scene.remove(s.m); return false; }
+    s.m.scale.setScalar(1 + k * 4); s.m.material.opacity = 0.75 * (1 - k); return true;
+  });
+  packets = packets.filter((p) => {
+    p.t += dt / 1.4;
+    if (p.t >= 1) { scene.remove(p.m); return false; }
+    const v = anchor(p.a).lerp(anchor(p.b), p.t); v.y += 1 + Math.sin(Math.PI * p.t) * 1.25;
+    p.m.position.copy(v); return true;
+  });
+
+  updateTube(false);
+  tubeInnerMat.color.setHex(S.pump ? 0x26b8ff : 0x134a70);
+  tubeInnerMat.opacity = S.pump ? 0.85 : 0.32;
+  branchInnerMat.color.setHex(S.pump ? 0x26b8ff : 0x134a70);
+  branchInnerMat.opacity = S.pump ? 0.85 : 0.32;
+
+  // Animated flowing water pulses through clear tubing
+  mainPulses.forEach((p) => {
+    p.m.visible = S.pump && mainCurve;
+    if (p.m.visible) { p.u = (p.u + dt * 1.4) % 1; p.m.position.copy(mainCurve.getPointAt(p.u)); }
+  });
+  branchPulses.forEach((p) => {
+    p.m.visible = S.pump;
+    if (p.m.visible) { p.u = (p.u + dt * 2.2) % 1; p.m.position.copy(branchCurves[p.bIdx].getPointAt(p.u)); }
+  });
+
+  if (S.pump) {
+    const [tL, tR] = tipsWorld();
+    const hL = tL.y - 0.6, hR = tR.y - 0.6;
+    streamL.visible = true; streamL.position.set(tL.x, 0.6 + hL / 2, tL.z); streamL.scale.y = hL;
+    streamR.visible = true; streamR.position.set(tR.x, 0.6 + hR / 2, tR.z); streamR.scale.y = hR;
+  } else {
+    streamL.visible = false; streamR.visible = false;
+  }
+
+  if (camMode === 'follow') {
+    controls.target.lerp(V(S.x, 0.45, 0), 0.08);
+    camera.position.lerp(V(S.x + 3.0, 4.0, 5.8), 0.05);
+  } else if (camAnimating) {
+    camera.position.lerp(camGoal.pos, 0.08); controls.target.lerp(camGoal.target, 0.08);
+    if (camera.position.distanceTo(camGoal.pos) < 0.04) camAnimating = false;
+  }
+  controls.update();
+
+  updateAudio(S.moving, S.v, S.pump);
+  if (!S.moving) S.v = 0;
+
+  const phoneEl = $('r_phone');
+  phoneEl.textContent = S.refillAlert ? '⚠ REFILL TANK!' : S.chg ? 'Start Mode ON' : 'Standby';
+  phoneEl.className = S.refillAlert ? 'warn' : '';
+  const tankEl = $('r_tank');
+  tankEl.textContent = `${Math.round(S.tank)} ml (${Math.round((S.tank / CAP) * 100)}%)`;
+  tankEl.className = S.tank < LOW_ML ? 'warn' : '';
+
+  $('r_state').textContent = S.state;
+  $('r_plant').textContent = S.plant;
+  $('r_batt').textContent = `${S.batt.toFixed(2)} V`;
+  $('r_dist').textContent = S.dist < 0 ? '--' : `${S.dist} cm`;
+  $('r_pump').textContent = S.pump ? 'ON (L + R)' : 'Off';
+  $('r_daily').textContent = `${Math.round(S.daily)} / 500 ml`;
+
+  const w = stage.clientWidth, h = stage.clientHeight;
+  labels.forEach((l) => {
+    const p = anchor(l[0]); p.y += l[2]; p.project(camera);
+    l.el.style.display = p.z > 1 ? 'none' : 'block';
+    l.el.style.left = `${(p.x * 0.5 + 0.5) * w}px`;
+    l.el.style.top = `${(-p.y * 0.5 + 0.5) * h}px`;
+  });
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+reset(false);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
